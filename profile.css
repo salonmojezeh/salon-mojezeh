@@ -32,3 +32,7 @@
 
 .profile-app{padding-bottom:110px}.barber-photo{width:100%;max-height:180px;object-fit:cover;border-radius:15px;margin:10px 0}.message-card{padding:14px;background:var(--surface);border:1px solid var(--border);border-radius:14px}.message-card strong{display:block;color:var(--secondary);margin-bottom:5px}.message-card p{margin:0;color:var(--text);line-height:1.9}
 @media(max-width:700px){.profile-hero{padding:16px}.hero-actions{display:none}.quick-grid{grid-template-columns:1fr 1fr}}
+
+
+/* Account actions moved into account/settings section */
+.account-actions{display:flex;justify-content:flex-end;margin-top:18px}.logout-setting{border:0;border-radius:14px;padding:12px 22px;background:#dc3545;color:#fff;font:inherit;font-weight:800;cursor:pointer}

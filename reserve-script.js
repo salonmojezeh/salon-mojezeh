@@ -9,6 +9,7 @@
 
 import {
 
+    supabase,
     getBarbers,
     getServices,
     getBookingSettings,
@@ -1044,6 +1045,36 @@ function validateDate() {
 
 
 // ==========================================
+// Availability blocks (salon/barber closures)
+// Reads the already-installed availability_blocks table.
+// ==========================================
+async function getAvailabilityBlocks(barberId, date) {
+    const { data, error } = await supabase
+        .from("availability_blocks")
+        .select("id,barber_id,block_date,start_time,end_time,block_type,title,reason,active")
+        .eq("active", true)
+        .eq("block_date", date)
+        .or(`barber_id.is.null,barber_id.eq.${barberId}`);
+    if (error) {
+        // Keep the existing public reservation flow working until the anon SELECT
+        // policy for active availability blocks is enabled in Supabase.
+        console.warn("Availability blocks are not readable for this session yet:", error.message);
+        return [];
+    }
+    return data || [];
+}
+
+function isBlockedByAvailability(time, blocks) {
+    const start = timeToMinutes(time);
+    const end = start + Number(reservationData.serviceDuration || 30);
+    return (blocks || []).find(block => {
+        const blockStart = block.start_time ? timeToMinutes(block.start_time) : 0;
+        const blockEnd = block.end_time ? timeToMinutes(block.end_time) : 24 * 60;
+        return start < blockEnd && end > blockStart;
+    }) || null;
+}
+
+// ==========================================
 // Create Times
 // ==========================================
 async function createTimes() {
@@ -1112,6 +1143,12 @@ async function createTimes() {
             );
 
 
+        const availabilityBlocks =
+            await getAvailabilityBlocks(
+                reservationData.barberId,
+                reservationData.date
+            );
+
         const timeSlots =
             generateTimeSlots();
 
@@ -1133,10 +1170,16 @@ async function createTimes() {
                     "time-card";
 
 
-                const blocked =
+                const reservationConflict =
                     isTimeBlocked(
                         time,
                         reservations
+                    );
+
+                const availabilityBlock =
+                    isBlockedByAvailability(
+                        time,
+                        availabilityBlocks
                     );
 
 
@@ -1154,7 +1197,8 @@ async function createTimes() {
 
 
                 if (
-                    blocked ||
+                    reservationConflict ||
+                    availabilityBlock ||
                     past ||
                     exceedsClosing
                 ) {
@@ -1177,7 +1221,11 @@ async function createTimes() {
                             ${
                                 past
                                     ? "گذشته"
-                                    : "غیر قابل رزرو"
+                                    : availabilityBlock
+                                        ? (availabilityBlock.title || "بسته / مشغول")
+                                        : reservationConflict
+                                            ? "رزرو شده"
+                                            : "غیر قابل رزرو"
                             }
 
                         </small>
@@ -1594,24 +1642,24 @@ reserveForm?.addEventListener(
 
             const latestReservations =
                 await getBarberDayReservations(
-
                     finalData.barberId,
-
                     finalData.date
-
                 );
 
+            const latestBlocks =
+                await getAvailabilityBlocks(
+                    finalData.barberId,
+                    finalData.date
+                );
 
             if (
-                isTimeBlocked(
-                    finalData.time,
-                    latestReservations
-                )
+                isTimeBlocked(finalData.time, latestReservations) ||
+                isBlockedByAvailability(finalData.time, latestBlocks)
             ) {
 
                 const conflictError =
                     new Error(
-                        "این ساعت همین الان رزرو شده است."
+                        "این ساعت همین الان رزرو شده یا توسط سالن/آرایشگر بسته شده است."
                     );
 
                 conflictError.code =
@@ -1657,7 +1705,7 @@ reserveForm?.addEventListener(
             ) {
 
                 alert(
-                    "متأسفانه این ساعت توسط شخص دیگری رزرو شده است. لطفاً ساعت دیگری انتخاب کنید."
+                    "این ساعت رزرو شده یا در بازه تعطیلی/مشغولی قرار دارد. لطفاً ساعت دیگری انتخاب کنید."
                 );
 
 
